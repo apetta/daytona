@@ -47,8 +47,16 @@ import { Sandbox } from '../entities/sandbox.entity'
 import { ContentTypeInterceptor } from '../../common/interceptors/content-type.interceptors'
 import { SandboxAccessGuard } from '../guards/sandbox-access.guard'
 import { CustomHeaders } from '../../common/constants/header.constants'
-import { IsOrganizationAuthContext, IsRunnerAuthContext } from '../../common/decorators/auth-context.decorator'
-import { OrganizationAuthContext } from '../../common/interfaces/organization-auth-context.interface'
+import {
+  IsBaseAuthContext,
+  IsOrganizationAuthContext,
+  IsRunnerAuthContext,
+} from '../../common/decorators/auth-context.decorator'
+import { BaseAuthContext } from '../../common/interfaces/auth-context.interface'
+import {
+  OrganizationAuthContext,
+  isOrganizationAuthContext,
+} from '../../common/interfaces/organization-auth-context.interface'
 import { RequiredOrganizationResourcePermissions } from '../../organization/decorators/required-organization-resource-permissions.decorator'
 import { OrganizationResourcePermission } from '../../organization/enums/organization-resource-permission.enum'
 import { OrganizationActionGuard } from '../../organization/guards/organization-action.guard'
@@ -83,8 +91,7 @@ import { AuthStrategyType } from '../../auth/enums/auth-strategy-type.enum'
 @ApiTags('sandbox')
 @Controller('sandbox')
 @AuthStrategy([AuthStrategyType.API_KEY, AuthStrategyType.JWT])
-@ApiHeader(CustomHeaders.ORGANIZATION_ID)
-@UseGuards(OrganizationActionGuard, AuthenticatedRateLimitGuard)
+@UseGuards(AuthenticatedRateLimitGuard)
 @ApiOAuth2(['openid', 'profile', 'email'])
 @ApiBearerAuth()
 export class SandboxController {
@@ -114,6 +121,8 @@ export class SandboxController {
   }
 
   @Get()
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
+  @UseGuards(OrganizationActionGuard)
   @ApiOperation({
     summary: 'List all sandboxes',
     operationId: 'listSandboxes',
@@ -159,6 +168,8 @@ export class SandboxController {
   }
 
   @Get('paginated')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
+  @UseGuards(OrganizationActionGuard)
   @ApiOperation({
     summary: 'List all sandboxes paginated',
     operationId: 'listSandboxesPaginated',
@@ -230,6 +241,8 @@ export class SandboxController {
   }
 
   @Post()
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
+  @UseGuards(OrganizationActionGuard)
   @HttpCode(200) //  for Daytona Api compatibility
   @UseInterceptors(ContentTypeInterceptor)
   @SkipThrottle({ authenticated: true })
@@ -345,6 +358,7 @@ export class SandboxController {
   }
 
   @Get(':sandboxIdOrName')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Get sandbox details',
     operationId: 'getSandbox',
@@ -365,19 +379,24 @@ export class SandboxController {
     description: 'Sandbox details',
     type: SandboxDto,
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrGuard([OrganizationActionGuard, SshGatewayGuard]), SandboxAccessGuard)
   async getSandbox(
-    @IsOrganizationAuthContext() authContext: OrganizationAuthContext,
+    @IsBaseAuthContext() authContext: BaseAuthContext,
     @Param('sandboxIdOrName') sandboxIdOrName: string,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     @Query('verbose') verbose?: boolean,
   ): Promise<SandboxDto> {
-    const sandbox = await this.sandboxService.findOneByIdOrName(sandboxIdOrName, authContext.organizationId)
+    const organizationId = isOrganizationAuthContext(authContext) ? authContext.organizationId : undefined
+
+    const sandbox = organizationId
+      ? await this.sandboxService.findOneByIdOrName(sandboxIdOrName, organizationId)
+      : await this.sandboxService.findOne(sandboxIdOrName)
 
     return this.sandboxService.toSandboxDto(sandbox)
   }
 
   @Delete(':sandboxIdOrName')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @SkipThrottle({ authenticated: true })
   @ThrottlerScope('sandbox-lifecycle')
   @ApiOperation({
@@ -395,7 +414,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.DELETE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.DELETE,
     targetType: AuditTarget.SANDBOX,
@@ -411,6 +430,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/recover')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200)
   @SkipThrottle({ authenticated: true })
   @ThrottlerScope('sandbox-lifecycle')
@@ -429,7 +449,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.RECOVER,
     targetType: AuditTarget.SANDBOX,
@@ -451,6 +471,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/start')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200)
   @SkipThrottle({ authenticated: true })
   @ThrottlerScope('sandbox-lifecycle')
@@ -469,7 +490,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.START,
     targetType: AuditTarget.SANDBOX,
@@ -491,6 +512,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/stop')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200) //  for Daytona Api compatibility
   @SkipThrottle({ authenticated: true })
   @ThrottlerScope('sandbox-lifecycle')
@@ -509,7 +531,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.STOP,
     targetType: AuditTarget.SANDBOX,
@@ -525,6 +547,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/resize')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200)
   @UseInterceptors(ContentTypeInterceptor)
   @SkipThrottle({ authenticated: true })
@@ -544,7 +567,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @RequireFlagsEnabled({ flags: [{ flagKey: FeatureFlags.SANDBOX_RESIZE, defaultValue: false }] })
   @Audit({
     action: AuditAction.RESIZE,
@@ -569,6 +592,7 @@ export class SandboxController {
   }
 
   @Put(':sandboxIdOrName/labels')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @UseInterceptors(ContentTypeInterceptor)
   @ApiOperation({
     summary: 'Replace sandbox labels',
@@ -585,7 +609,7 @@ export class SandboxController {
     type: SandboxLabelsDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.REPLACE_LABELS,
     targetType: AuditTarget.SANDBOX,
@@ -640,6 +664,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/backup')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Create sandbox backup',
     operationId: 'createBackup',
@@ -655,7 +680,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.CREATE_BACKUP,
     targetType: AuditTarget.SANDBOX,
@@ -671,6 +696,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/public/:isPublic')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Update public status',
     operationId: 'updatePublicStatus',
@@ -691,7 +717,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.UPDATE_PUBLIC_STATUS,
     targetType: AuditTarget.SANDBOX,
@@ -726,12 +752,13 @@ export class SandboxController {
     status: 201,
     description: 'Last activity has been updated',
   })
-  @UseGuards(OrGuard([SandboxAccessGuard, ProxyGuard, SshGatewayGuard]))
+  @UseGuards(OrGuard([OrganizationActionGuard, ProxyGuard, SshGatewayGuard]), SandboxAccessGuard)
   async updateLastActivity(@Param('sandboxId') sandboxId: string): Promise<void> {
     await this.sandboxService.updateLastActivityAt(sandboxId, new Date())
   }
 
   @Post(':sandboxIdOrName/autostop/:interval')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Set sandbox auto-stop interval',
     operationId: 'setAutostopInterval',
@@ -752,7 +779,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.SET_AUTO_STOP_INTERVAL,
     targetType: AuditTarget.SANDBOX,
@@ -774,6 +801,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/autoarchive/:interval')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Set sandbox auto-archive interval',
     operationId: 'setAutoArchiveInterval',
@@ -794,7 +822,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.SET_AUTO_ARCHIVE_INTERVAL,
     targetType: AuditTarget.SANDBOX,
@@ -820,6 +848,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/autodelete/:interval')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Set sandbox auto-delete interval',
     operationId: 'setAutoDeleteInterval',
@@ -841,7 +870,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.SET_AUTO_DELETE_INTERVAL,
     targetType: AuditTarget.SANDBOX,
@@ -911,6 +940,7 @@ export class SandboxController {
   // }
 
   @Post(':sandboxIdOrName/archive')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200)
   @SkipThrottle({ authenticated: true })
   @ThrottlerScope('sandbox-lifecycle')
@@ -924,7 +954,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.ARCHIVE,
     targetType: AuditTarget.SANDBOX,
@@ -940,6 +970,7 @@ export class SandboxController {
   }
 
   @Get(':sandboxIdOrName/ports/:port/preview-url')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Get preview URL for a sandbox port',
     operationId: 'getPortPreviewUrl',
@@ -959,7 +990,7 @@ export class SandboxController {
     description: 'Preview URL for the specified port',
     type: PortPreviewUrlDto,
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   async getPortPreviewUrl(
     @IsOrganizationAuthContext() authContext: OrganizationAuthContext,
     @Param('sandboxIdOrName') sandboxIdOrName: string,
@@ -969,6 +1000,7 @@ export class SandboxController {
   }
 
   @Get(':sandboxIdOrName/ports/:port/signed-preview-url')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Get signed preview URL for a sandbox port',
     operationId: 'getSignedPortPreviewUrl',
@@ -994,7 +1026,7 @@ export class SandboxController {
     description: 'Signed preview URL for the specified port',
     type: SignedPortPreviewUrlDto,
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   async getSignedPortPreviewUrl(
     @IsOrganizationAuthContext() authContext: OrganizationAuthContext,
     @Param('sandboxIdOrName') sandboxIdOrName: string,
@@ -1010,6 +1042,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/ports/:port/signed-preview-url/:token/expire')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Expire signed preview URL for a sandbox port',
     operationId: 'expireSignedPortPreviewUrl',
@@ -1033,7 +1066,7 @@ export class SandboxController {
     status: 200,
     description: 'Signed preview URL has been expired',
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   async expireSignedPortPreviewUrl(
     @IsOrganizationAuthContext() authContext: OrganizationAuthContext,
     @Param('sandboxIdOrName') sandboxIdOrName: string,
@@ -1044,6 +1077,7 @@ export class SandboxController {
   }
 
   @Get(':sandboxIdOrName/build-logs')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Get build logs',
     operationId: 'getBuildLogs',
@@ -1065,7 +1099,7 @@ export class SandboxController {
     type: Boolean,
     description: 'Whether to follow the logs stream',
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   async getBuildLogs(
     @Request() req: RawBodyRequest<IncomingMessage>,
     @Res() res: ServerResponse<IncomingMessage>,
@@ -1102,6 +1136,7 @@ export class SandboxController {
   }
 
   @Get(':sandboxIdOrName/build-logs-url')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Get build logs URL',
     operationId: 'getBuildLogsUrl',
@@ -1116,7 +1151,7 @@ export class SandboxController {
     description: 'Build logs URL',
     type: UrlDto,
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   async getBuildLogsUrl(
     @IsOrganizationAuthContext() authContext: OrganizationAuthContext,
     @Param('sandboxIdOrName') sandboxIdOrName: string,
@@ -1127,6 +1162,7 @@ export class SandboxController {
   }
 
   @Post(':sandboxIdOrName/ssh-access')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200)
   @ApiOperation({
     summary: 'Create SSH access for sandbox',
@@ -1149,7 +1185,7 @@ export class SandboxController {
     type: SshAccessDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.CREATE_SSH_ACCESS,
     targetType: AuditTarget.SANDBOX,
@@ -1170,6 +1206,7 @@ export class SandboxController {
   }
 
   @Delete(':sandboxIdOrName/ssh-access')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @HttpCode(200)
   @ApiOperation({
     summary: 'Revoke SSH access for sandbox',
@@ -1192,7 +1229,7 @@ export class SandboxController {
     type: SandboxDto,
   })
   @RequiredOrganizationResourcePermissions([OrganizationResourcePermission.WRITE_SANDBOXES])
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   @Audit({
     action: AuditAction.REVOKE_SSH_ACCESS,
     targetType: AuditTarget.SANDBOX,
@@ -1214,6 +1251,7 @@ export class SandboxController {
   }
 
   @Get('ssh-access/validate')
+  @UseGuards(SshGatewayGuard)
   @ApiOperation({
     summary: 'Validate SSH access for sandbox',
     operationId: 'validateSshAccess',
@@ -1235,6 +1273,7 @@ export class SandboxController {
   }
 
   @Get(':sandboxId/toolbox-proxy-url')
+  @ApiHeader(CustomHeaders.ORGANIZATION_ID)
   @ApiOperation({
     summary: 'Get toolbox proxy URL for a sandbox',
     operationId: 'getToolboxProxyUrl',
@@ -1249,7 +1288,7 @@ export class SandboxController {
     description: 'Toolbox proxy URL for the specified sandbox',
     type: ToolboxProxyUrlDto,
   })
-  @UseGuards(SandboxAccessGuard)
+  @UseGuards(OrganizationActionGuard, SandboxAccessGuard)
   async getToolboxProxyUrl(@Param('sandboxId') sandboxId: string): Promise<ToolboxProxyUrlDto> {
     const url = await this.sandboxService.getToolboxProxyUrl(sandboxId)
     return new ToolboxProxyUrlDto(url)

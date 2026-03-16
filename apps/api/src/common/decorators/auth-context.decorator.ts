@@ -4,7 +4,7 @@
  */
 
 import { createParamDecorator, ExecutionContext } from '@nestjs/common'
-import { BaseAuthContext } from '../interfaces/auth-context.interface'
+import { BaseAuthContext, isBaseAuthContext } from '../interfaces/auth-context.interface'
 import { isUserAuthContext } from '../interfaces/user-auth-context.interface'
 import { isOrganizationAuthContext } from '../interfaces/organization-auth-context.interface'
 import { isRunnerAuthContext } from '../interfaces/runner-auth-context.interface'
@@ -20,6 +20,13 @@ export const AuthContext = createParamDecorator(
     return getAuthContext(ctx, isFunction)
   },
 )
+
+/**
+ * Shorthand for `@AuthContext(isBaseAuthContext)`.
+ *
+ * Extracts the authenticated user context and validates it is a {@link BaseAuthContext} at runtime.
+ */
+export const IsBaseAuthContext = () => AuthContext(isBaseAuthContext)
 
 /**
  * Shorthand for `@AuthContext(isUserAuthContext)`.
